@@ -1,0 +1,1174 @@
+import pygame
+import math
+import random
+import os
+import time
+import sys
+import array
+
+# =========================================================
+# ART SAP V7.1 — SYF1X
+# =========================================================
+
+pygame.mixer.pre_init(22050, -16, 1, 512)
+pygame.init()
+pygame.display.set_caption("ART SAP V7.1")
+
+display = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+SW, SH = display.get_size()
+W, H = 900, 480
+screen = pygame.Surface((W, H))
+clock = pygame.time.Clock()
+
+SAVE_DIR = "ART_SAP_SAVED"
+os.makedirs(SAVE_DIR, exist_ok=True)
+
+BG = (10, 11, 15)
+PANEL = (22, 24, 30)
+PANEL2 = (31, 34, 41)
+WHITE = (235, 237, 242)
+GREY = (125, 132, 145)
+YELLOW = (244, 205, 83)
+CYAN = (90, 190, 220)
+RED = (220, 75, 75)
+
+def get_font(size):
+    paths = [
+        "/system/fonts/NotoSansCJK-Regular.ttc",
+        "/system/fonts/NotoSans-Regular.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+    ]
+    for path in paths:
+        if os.path.exists(path):
+            try:
+                return pygame.font.Font(path, size)
+            except Exception:
+                pass
+    return pygame.font.SysFont("arial", size)
+
+font_small = get_font(12)
+font = get_font(16)
+font_medium = get_font(20)
+font_big = get_font(32)
+font_logo = get_font(48)
+font_icon = get_font(27)
+
+# =========================================================
+# SOUND
+# =========================================================
+
+click_sound = None
+ambient_sound = None
+music_channel = None
+music_volume = 0.65
+click_volume = 0.4
+
+def create_sounds():
+    global click_sound, ambient_sound, music_channel
+    try:
+        rate = 22050
+        duration = 12.0
+        samples = []
+
+        notes = [
+            (110.00, 0.0, 3.8),
+            (164.81, 0.0, 3.8),
+            (220.00, 2.0, 3.5),
+            (196.00, 4.0, 3.5),
+            (146.83, 6.0, 3.8),
+            (174.61, 8.0, 3.8),
+            (220.00, 10.0, 2.0)
+        ]
+
+        for i in range(int(rate * duration)):
+            t = i / rate
+            value = 0.0
+
+            for freq, start, length in notes:
+                local = t - start
+                if 0 <= local <= length:
+                    attack = min(1.0, local * 1.5)
+                    release = min(1.0, (length - local) * 0.7)
+                    envelope = max(0.0, min(attack, release))
+
+                    fundamental = math.sin(2 * math.pi * freq * local)
+                    harmonic = math.sin(
+                        2 * math.pi * freq * 2.01 * local
+                    ) * 0.18
+
+                    value += (fundamental + harmonic) * envelope * 0.10
+
+            value += math.sin(2 * math.pi * 55 * t) * 0.025
+            samples.append(
+                max(-32767, min(32767, int(value * 16000)))
+            )
+
+        ambient_sound = pygame.mixer.Sound(
+            buffer=array.array("h", samples).tobytes()
+        )
+
+        click_samples = []
+        for i in range(int(rate * 0.055)):
+            t = i / rate
+            value = math.sin(2 * math.pi * 760 * t)
+            value *= math.exp(-t * 65)
+            click_samples.append(int(value * 8500))
+
+        click_sound = pygame.mixer.Sound(
+            buffer=array.array("h", click_samples).tobytes()
+        )
+
+        music_channel = pygame.mixer.Channel(0)
+
+    except Exception as error:
+        print("Sound error:", error)
+
+create_sounds()
+
+def play_click():
+    if click_sound:
+        try:
+            click_sound.set_volume(click_volume)
+            click_sound.play()
+        except Exception:
+            pass
+
+def update_music():
+    if ambient_sound and music_channel:
+        try:
+            ambient_sound.set_volume(music_volume)
+            if page in ("menu", "authors", "settings"):
+                if not music_channel.get_busy():
+                    music_channel.play(ambient_sound, loops=-1)
+            elif music_channel.get_busy():
+                music_channel.fadeout(700)
+        except Exception:
+            pass
+
+# =========================================================
+# LANGUAGE
+# =========================================================
+
+language = "RU"
+
+TEXT = {
+    "RU": {
+        "draw": "РИСОВАТЬ",
+        "settings": "НАСТРОЙКИ",
+        "authors": "АВТОРЫ",
+        "gallery": "СОХРАНЁННЫЕ",
+        "back": "НАЗАД",
+        "save": "СОХРАНИТЬ",
+        "brush": "КИСТЬ",
+        "eraser": "ЛАСТИК",
+        "undo": "ОТМЕНА",
+        "redo": "ПОВТОР",
+        "lang": "ЯЗЫК",
+        "music": "МУЗЫКА",
+        "clicks": "ЗВУК НАЖАТИЙ",
+        "empty": "Здесь пока пусто",
+        "edit": "РЕДАКТИРОВАТЬ",
+        "delete": "УДАЛИТЬ",
+        "saved": "РИСУНОК СОХРАНЁН",
+        "deleted": "РИСУНОК УДАЛЁН",
+        "error": "ОШИБКА",
+        "confirm": "УДАЛИТЬ ЭТОТ РИСУНОК?",
+        "yes": "ДА, УДАЛИТЬ",
+        "no": "ОТМЕНА",
+        "support": "ПОДДЕРЖАТЬ ПРОЕКТ",
+        "creators": "СОЗДАТЕЛИ ПРОЕКТА",
+        "creator_role": "ИДЕЯ / ДИЗАЙН / СОЗДАТЕЛЬ",
+        "assistant_role": "КОД / ПОМОЩЬ В РАЗРАБОТКЕ",
+        "thanks": "СПАСИБО ЗА ПОДДЕРЖКУ ART SAP",
+        "preview": "ПРЕДПРОСМОТР РИСУНКА",
+        "tagline": "ТВОЁ ПРОСТРАНСТВО ДЛЯ ТВОРЧЕСТВА",
+        "version": "ВЕРСИЯ 7.1  /  SYF1X",
+        "clear": "ОЧИСТИТЬ",
+        "clear_confirm": "ОЧИСТИТЬ ВЕСЬ ЛИСТ?",
+        "clear_yes": "ДА, ОЧИСТИТЬ",
+        "clear_no": "ОСТАВИТЬ"
+    },
+
+    "EN": {
+        "draw": "DRAW",
+        "settings": "SETTINGS",
+        "authors": "ABOUT",
+        "gallery": "SAVED DRAWINGS",
+        "back": "BACK",
+        "save": "SAVE",
+        "brush": "BRUSH",
+        "eraser": "ERASER",
+        "undo": "UNDO",
+        "redo": "REDO",
+        "lang": "LANGUAGE",
+        "music": "MUSIC",
+        "clicks": "CLICK SOUND",
+        "empty": "Nothing here yet",
+        "edit": "EDIT",
+        "delete": "DELETE",
+        "saved": "DRAWING SAVED",
+        "deleted": "DRAWING DELETED",
+        "error": "ERROR",
+        "confirm": "DELETE THIS DRAWING?",
+        "yes": "YES, DELETE",
+        "no": "CANCEL",
+        "support": "SUPPORT PROJECT",
+        "creators": "PROJECT CREATORS",
+        "creator_role": "IDEA / DESIGN / CREATOR",
+        "assistant_role": "CODE / DEVELOPMENT SUPPORT",
+        "thanks": "THANK YOU FOR SUPPORTING ART SAP",
+        "preview": "DRAWING PREVIEW",
+        "tagline": "YOUR SPACE FOR CREATIVITY",
+        "version": "VERSION 7.1  /  SYF1X",
+        "clear": "CLEAR",
+        "clear_confirm": "CLEAR THE ENTIRE CANVAS?",
+        "clear_yes": "YES, CLEAR",
+        "clear_no": "KEEP IT"
+    },
+
+    "JP": {
+        "draw": "描く",
+        "settings": "設定",
+        "authors": "作者",
+        "gallery": "保存した作品",
+        "back": "戻る",
+        "save": "保存",
+        "brush": "ブラシ",
+        "eraser": "消しゴム",
+        "undo": "元に戻す",
+        "redo": "やり直す",
+        "lang": "言語",
+        "music": "音楽",
+        "clicks": "クリック音",
+        "empty": "作品がありません",
+        "edit": "編集",
+        "delete": "削除",
+        "saved": "保存しました",
+        "deleted": "削除しました",
+        "error": "エラー",
+        "confirm": "この作品を削除しますか？",
+        "yes": "削除する",
+        "no": "キャンセル",
+        "support": "プロジェクトを応援",
+        "creators": "プロジェクト制作者",
+        "creator_role": "アイデア / デザイン / 制作者",
+        "assistant_role": "コード / 開発サポート",
+        "thanks": "ART SAPを応援してくれてありがとう",
+        "preview": "作品プレビュー",
+        "tagline": "あなたのクリエイティブスペース",
+        "version": "バージョン 7.1  /  SYF1X",
+        "clear": "クリア",
+        "clear_confirm": "キャンバスを消去しますか？",
+        "clear_yes": "消去する",
+        "clear_no": "キャンセル"
+    }
+}
+
+def tr(key):
+    return TEXT.get(language, TEXT["RU"]).get(key, key)
+
+# =========================================================
+# STATE
+# =========================================================
+
+page = "menu"
+
+art_canvas = pygame.Surface((900, 305), pygame.SRCALPHA)
+art_canvas.fill((0, 0, 0, 0))
+
+brush_color = (25, 25, 25)
+brush_size = 5
+eraser = False
+
+drawing = False
+last_pos = None
+
+undo_stack = []
+redo_stack = []
+MAX_HISTORY = 60
+
+gallery_offset = 0
+preview_path = None
+preview_image = None
+delete_confirm = False
+clear_confirm = False
+
+toast = ""
+toast_until = 0
+
+block_draw_until_release = False
+last_save_time = -10000
+
+ignore_mouse_until = 0
+ignore_finger_until = 0
+
+# =========================================================
+# HELPERS
+# =========================================================
+
+def text_center(surface, value, fnt, color, x, y):
+    image = fnt.render(str(value), True, color)
+    surface.blit(image, image.get_rect(center=(x, y)))
+
+def inside(pos, rect):
+    x, y, w, h = rect
+    return x <= pos[0] <= x + w and y <= pos[1] <= y + h
+
+def button(rect, label, active=False, danger=False):
+    color = PANEL2 if active else PANEL
+    pygame.draw.rect(screen, color, rect, border_radius=10)
+
+    outline = RED if danger else (
+        YELLOW if active else (55, 59, 68)
+    )
+
+    pygame.draw.rect(screen, outline, rect, 1, border_radius=10)
+
+    x, y, w, h = rect
+    text_center(screen, label, font, WHITE, x+w//2, y+h//2)
+
+def show_toast(message):
+    global toast, toast_until
+    toast = message
+    toast_until = pygame.time.get_ticks() + 1800
+
+def get_saved_files():
+    try:
+        files = [
+            os.path.join(SAVE_DIR, name)
+            for name in os.listdir(SAVE_DIR)
+            if name.lower().endswith(".png")
+        ]
+
+        return sorted(files, key=os.path.getmtime, reverse=True)
+
+    except Exception:
+        return []
+
+# =========================================================
+# HISTORY
+# =========================================================
+
+def save_undo():
+    undo_stack.append(art_canvas.copy())
+
+    if len(undo_stack) > MAX_HISTORY:
+        undo_stack.pop(0)
+
+    redo_stack.clear()
+
+def finish_stroke():
+    global drawing, last_pos
+    drawing = False
+    last_pos = None
+
+def undo_action():
+    global art_canvas
+
+    finish_stroke()
+
+    if undo_stack:
+        redo_stack.append(art_canvas.copy())
+        art_canvas = undo_stack.pop().copy()
+
+def redo_action():
+    global art_canvas
+
+    finish_stroke()
+
+    if redo_stack:
+        undo_stack.append(art_canvas.copy())
+        art_canvas = redo_stack.pop().copy()
+
+def clear_canvas():
+    global art_canvas
+
+    finish_stroke()
+
+    # Не добавляем пустую очистку в историю.
+    if not pygame.mask.from_surface(art_canvas).count():
+        return
+
+    save_undo()
+    art_canvas.fill((0, 0, 0, 0))
+    show_toast("ЛИСТ ОЧИЩЕН")
+
+def make_white_preview(image, size):
+    result = pygame.Surface(size)
+    result.fill((255, 255, 255))
+
+    scaled = pygame.transform.smoothscale(image, size)
+    result.blit(scaled, (0, 0))
+
+    return result
+
+# =========================================================
+# SAVE / DELETE
+# =========================================================
+
+def save_drawing():
+    global last_save_time
+
+    now = pygame.time.get_ticks()
+
+    if now - last_save_time < 900:
+        return
+
+    last_save_time = now
+
+    try:
+        filename = (
+            "Drawing_" +
+            time.strftime("%Y%m%d_%H%M%S") +
+            "_" + str(now) +
+            "_" + str(random.randint(1000, 9999)) +
+            ".png"
+        )
+
+        path = os.path.join(SAVE_DIR, filename)
+        pygame.image.save(art_canvas, path)
+
+        show_toast(tr("saved"))
+
+    except Exception as error:
+        print("Save error:", error)
+        show_toast(tr("error"))
+
+def delete_selected_drawing():
+    global preview_path, preview_image
+    global page, delete_confirm, gallery_offset
+
+    if not preview_path:
+        return
+
+    try:
+        if os.path.exists(preview_path):
+            os.remove(preview_path)
+
+        preview_path = None
+        preview_image = None
+        delete_confirm = False
+        page = "gallery"
+
+        files = get_saved_files()
+
+        if gallery_offset >= len(files):
+            gallery_offset = max(0, len(files)-1)
+
+        show_toast(tr("deleted"))
+
+    except Exception as error:
+        print("Delete error:", error)
+        show_toast(tr("error"))
+
+# =========================================================
+# ANIMATED BACKGROUND
+# =========================================================
+
+particles = []
+
+for i in range(65):
+    particles.append([
+        random.randint(0, W),
+        random.randint(0, H),
+        random.uniform(0.2, 0.8),
+        random.randint(1, 2)
+    ])
+
+def draw_ring(cx, cy, radius, rotation, color, width=2, segments=5):
+    for i in range(segments):
+        start = rotation + i * (2*math.pi/segments)
+        end = start + 0.75
+        points = []
+
+        for j in range(29):
+            angle = start + (end-start)*j/28
+            x = cx + math.cos(angle)*radius
+            y = cy + math.sin(angle)*radius
+            points.append((int(x), int(y)))
+
+        pygame.draw.lines(screen, color, False, points, width)
+
+        dx = cx + math.cos(end)*radius
+        dy = cy + math.sin(end)*radius
+
+        pygame.draw.circle(screen, color, (int(dx), int(dy)), 3)
+
+def draw_logo():
+    tick = pygame.time.get_ticks()/1000
+    pulse = (math.sin(tick*1.8)+1)/2
+
+    glow = pygame.Surface((420,100), pygame.SRCALPHA)
+    pygame.draw.ellipse(
+        glow, (244,205,83,int(20+pulse*22)),
+        (30,20,360,60)
+    )
+    screen.blit(glow,(240,20))
+
+    shadow = font_logo.render("ART SAP",True,(0,0,0))
+    screen.blit(shadow,shadow.get_rect(center=(454,72)))
+
+    logo = font_logo.render("ART SAP",True,WHITE)
+    screen.blit(logo,logo.get_rect(center=(450,66)))
+
+    line_width = int(65+pulse*35)
+
+    pygame.draw.line(
+        screen,YELLOW,
+        (450-line_width,101),
+        (450+line_width,101),2
+    )
+
+    text_center(screen,tr("tagline"),font_small,GREY,450,119)
+
+def draw_background():
+    screen.fill(BG)
+    tick = pygame.time.get_ticks()/1000
+
+    for p in particles:
+        p[1] -= p[2]
+        p[0] += math.sin(p[1]*0.012)*0.3
+
+        if p[1] < -5:
+            p[1] = H+5
+            p[0] = random.randint(0,W)
+
+        pygame.draw.circle(
+            screen,(55,60,72),
+            (int(p[0]),int(p[1])),p[3]
+        )
+
+    glow = pygame.Surface((W,H),pygame.SRCALPHA)
+    pygame.draw.circle(glow,(100,145,190,12),(450,220),150)
+    screen.blit(glow,(0,0))
+
+    cx,cy = 450,235
+    pulse = math.sin(tick*1.5)*4
+
+    draw_ring(cx,cy,105+pulse,tick*0.55,(55,75,94),2,6)
+    draw_ring(cx,cy,79,-tick*0.9,(115,145,170),2,4)
+    draw_ring(cx,cy,54+pulse*0.3,tick*1.3,YELLOW,2,3)
+
+    pygame.draw.circle(screen,(28,33,42),(cx,cy),34)
+    pygame.draw.circle(screen,(90,125,155),(cx,cy),34,1)
+    pygame.draw.circle(screen,YELLOW,(cx,cy),5)
+
+    for i in range(3):
+        angle = tick*(0.8+i*0.15)+i*2.1
+        radius = 105
+        x = cx+math.cos(angle)*radius
+        y = cy+math.sin(angle)*radius
+
+        pygame.draw.circle(
+            screen,CYAN if i==1 else YELLOW,
+            (int(x),int(y)),4
+        )
+
+    draw_logo()
+
+    text_center(
+        screen,"SYSTEM CORE  /  DIGITAL ART ENGINE",
+        font_small,GREY,450,350
+    )
+
+# =========================================================
+# MENU
+# =========================================================
+
+def draw_menu():
+    draw_background()
+
+    button((300,365,300,45),tr("draw"),True)
+    button((300,420,145,38),tr("settings"))
+    button((455,420,145,38),tr("authors"))
+    button((730,420,150,34),tr("gallery"))
+
+    text_center(screen,tr("version"),font_small,GREY,450,463)
+
+# =========================================================
+# SETTINGS
+# =========================================================
+
+def draw_slider(y,label,value):
+    text_center(screen,label,font,GREY,450,y-25)
+
+    pygame.draw.rect(
+        screen,PANEL2,(300,y,300,8),border_radius=5
+    )
+
+    pygame.draw.rect(
+        screen,YELLOW,(300,y,int(300*value),8),border_radius=5
+    )
+
+    pygame.draw.circle(
+        screen,WHITE,(300+int(300*value),y+4),9
+    )
+
+def draw_settings():
+    screen.fill(BG)
+
+    text_center(screen,tr("settings"),font_big,WHITE,450,48)
+    text_center(screen,tr("lang"),font,GREY,450,105)
+
+    for i,lang in enumerate(["RU","EN","JP"]):
+        button((300+i*105,125,90,38),lang,language==lang)
+
+    draw_slider(220,tr("music"),music_volume)
+    draw_slider(315,tr("clicks"),click_volume)
+
+    button((350,405,200,40),tr("back"))
+
+# =========================================================
+# AUTHORS
+# =========================================================
+
+def draw_authors():
+    screen.fill(BG)
+
+    text_center(screen,tr("creators"),font_big,WHITE,450,45)
+
+    pygame.draw.rect(screen,PANEL,(115,100,300,190),border_radius=15)
+    pygame.draw.rect(screen,YELLOW,(115,100,300,190),1,border_radius=15)
+    pygame.draw.circle(screen,YELLOW,(265,150),24)
+
+    text_center(screen,"S",font_big,BG,265,150)
+    text_center(screen,"SYF1X",font_big,WHITE,265,205)
+    text_center(screen,tr("creator_role"),font_small,GREY,265,245)
+
+    pygame.draw.rect(screen,PANEL,(485,100,300,190),border_radius=15)
+    pygame.draw.rect(screen,CYAN,(485,100,300,190),1,border_radius=15)
+    pygame.draw.circle(screen,CYAN,(635,150),24)
+
+    text_center(screen,"AI",font_medium,BG,635,150)
+    text_center(screen,"ChatGPT",font_big,WHITE,635,205)
+    text_center(screen,tr("assistant_role"),font_small,GREY,635,245)
+
+    pygame.draw.rect(
+        screen,(25,27,33),(230,315,440,65),border_radius=12
+    )
+    pygame.draw.rect(
+        screen,(65,70,82),(230,315,440,65),1,border_radius=12
+    )
+
+    text_center(screen,tr("support"),font_medium,YELLOW,450,340)
+    text_center(screen,tr("thanks"),font_small,GREY,450,363)
+
+    button((350,415,200,40),tr("back"))
+
+# =========================================================
+# GALLERY
+# =========================================================
+
+def draw_gallery():
+    screen.fill(BG)
+
+    text_center(screen,tr("gallery"),font_big,WHITE,450,42)
+    files = get_saved_files()
+
+    if not files:
+        text_center(screen,tr("empty"),font_medium,GREY,450,230)
+
+    else:
+        visible = files[gallery_offset:gallery_offset+6]
+
+        for i,path in enumerate(visible):
+            col = i%3
+            row = i//3
+            x = 35+col*280
+            y = 85+row*165
+
+            pygame.draw.rect(
+                screen,PANEL,(x,y,250,145),border_radius=10
+            )
+
+            try:
+                img = pygame.image.load(path).convert_alpha()
+                thumb = make_white_preview(img,(225,105))
+                screen.blit(thumb,(x+12,y+8))
+            except Exception as error:
+                print("Thumbnail error:",error)
+
+            name = os.path.basename(path)[:27]
+            text_center(screen,name,font_small,GREY,x+125,y+127)
+
+    button((20,425,120,38),tr("back"))
+
+    if gallery_offset > 0:
+        button((740,425,60,38),"<")
+
+    if gallery_offset+6 < len(files):
+        button((810,425,60,38),">")
+
+# =========================================================
+# PREVIEW
+# =========================================================
+
+def open_preview(path):
+    global preview_path,preview_image,page,delete_confirm
+
+    preview_path = path
+    delete_confirm = False
+
+    try:
+        preview_image = pygame.image.load(path).convert_alpha()
+    except Exception as error:
+        print("Preview error:",error)
+        preview_image = None
+
+    page = "preview"
+
+def draw_preview():
+    screen.fill(BG)
+
+    text_center(screen,tr("preview"),font_big,WHITE,450,40)
+
+    if preview_image:
+        img = make_white_preview(preview_image,(650,285))
+        screen.blit(img,img.get_rect(center=(450,215)))
+
+    button((105,415,170,42),tr("back"))
+    button((365,415,170,42),tr("edit"),True)
+    button((625,415,170,42),tr("delete"),danger=True)
+
+    if delete_confirm:
+        overlay = pygame.Surface((W,H),pygame.SRCALPHA)
+        overlay.fill((0,0,0,180))
+        screen.blit(overlay,(0,0))
+
+        pygame.draw.rect(
+            screen,PANEL,(220,160,460,160),border_radius=15
+        )
+        pygame.draw.rect(
+            screen,RED,(220,160,460,160),1,border_radius=15
+        )
+
+        text_center(screen,tr("confirm"),font_medium,WHITE,450,205)
+        button((270,245,165,42),tr("yes"),danger=True)
+        button((465,245,165,42),tr("no"))
+
+# =========================================================
+# EDITOR
+# =========================================================
+
+COLORS = [
+    (25,25,25),
+    (240,70,70),
+    (70,140,240),
+    (60,190,110),
+    (240,190,60),
+    (170,90,220),
+    (255,255,255)
+]
+
+def draw_editor():
+    screen.fill((17,18,21))
+    pygame.draw.rect(screen,PANEL,(0,0,W,55))
+
+    button((10,7,100,40),"←")
+    button((120,7,100,40),"↶")
+    button((230,7,100,40),"↷")
+    button((350,7,120,40),tr("clear"),danger=True)
+    button((690,7,195,40),tr("save"),True)
+
+    pygame.draw.rect(screen,(255,255,255),(20,67,900,305))
+    screen.blit(art_canvas,(20,67))
+
+    pygame.draw.rect(screen,PANEL,(0,415,W,65))
+
+    button((15,425,105,42),tr("brush"),not eraser)
+    button((130,425,105,42),tr("eraser"),eraser)
+
+    for i,color in enumerate(COLORS):
+        x = 270+i*43
+        pygame.draw.circle(screen,color,(x,447),14)
+
+        if brush_color == color:
+            pygame.draw.circle(screen,YELLOW,(x,447),18,2)
+
+    pygame.draw.rect(
+        screen,PANEL2,(590,440,75,7),border_radius=4
+    )
+
+    pygame.draw.circle(
+        screen,YELLOW,
+        (590+int((brush_size-1)/39*75),443),8
+    )
+
+    text_center(screen,str(brush_size),font_small,WHITE,630,425)
+
+    # CLEAR CONFIRMATION WINDOW
+    if clear_confirm:
+        overlay = pygame.Surface((W,H),pygame.SRCALPHA)
+        overlay.fill((0,0,0,190))
+        screen.blit(overlay,(0,0))
+
+        pygame.draw.rect(
+            screen,PANEL,(210,155,480,175),border_radius=16
+        )
+        pygame.draw.rect(
+            screen,RED,(210,155,480,175),2,border_radius=16
+        )
+
+        text_center(
+            screen,tr("clear_confirm"),
+            font_medium,WHITE,450,205
+        )
+
+        button(
+            (245,250,190,45),
+            tr("clear_yes"),
+            danger=True
+        )
+
+        button(
+            (465,250,190,45),
+            tr("clear_no")
+        )
+
+# =========================================================
+# PAINT — TRANSPARENT ERASER
+# =========================================================
+
+def paint(pos):
+    global last_pos
+
+    if block_draw_until_release or clear_confirm:
+        return
+
+    x = pos[0]-20
+    y = pos[1]-67
+
+    if not (0 <= x < 900 and 0 <= y < 305):
+        return
+
+    point = (int(x),int(y))
+    radius = max(1,brush_size//2)
+
+    color = (0,0,0,0) if eraser else (*brush_color,255)
+
+    if last_pos is None:
+        save_undo()
+        pygame.draw.circle(art_canvas,color,point,radius)
+
+    else:
+        pygame.draw.line(
+            art_canvas,color,last_pos,point,brush_size
+        )
+        pygame.draw.circle(
+            art_canvas,color,point,radius
+        )
+
+    last_pos = point
+
+# =========================================================
+# NAVIGATION
+# =========================================================
+
+def enter_editor():
+    global page,drawing,last_pos,block_draw_until_release
+
+    page = "editor"
+    drawing = False
+    last_pos = None
+    block_draw_until_release = True
+
+def menu_press(pos):
+    global page
+
+    if inside(pos,(300,365,300,45)):
+        enter_editor()
+    elif inside(pos,(300,420,145,38)):
+        page = "settings"
+    elif inside(pos,(455,420,145,38)):
+        page = "authors"
+    elif inside(pos,(730,420,150,34)):
+        page = "gallery"
+
+def editor_press(pos):
+    global page,eraser,brush_size,brush_color
+    global drawing,last_pos,art_canvas,clear_confirm
+
+    if block_draw_until_release:
+        return
+
+    # Confirmation dialog has priority over editor buttons.
+    if clear_confirm:
+        if inside(pos,(245,250,190,45)):
+            clear_canvas()
+            clear_confirm = False
+
+        elif inside(pos,(465,250,190,45)):
+            clear_confirm = False
+
+        return
+
+    if inside(pos,(10,7,100,40)):
+        finish_stroke()
+        page = "menu"
+        return
+
+    if inside(pos,(120,7,100,40)):
+        undo_action()
+        return
+
+    if inside(pos,(230,7,100,40)):
+        redo_action()
+        return
+
+    if inside(pos,(350,7,120,40)):
+        finish_stroke()
+        clear_confirm = True
+        return
+
+    if inside(pos,(690,7,195,40)):
+        finish_stroke()
+        save_drawing()
+        return
+
+    if inside(pos,(15,425,105,42)):
+        eraser = False
+        return
+
+    if inside(pos,(130,425,105,42)):
+        eraser = True
+        return
+
+    for i,color in enumerate(COLORS):
+        if math.dist(pos,(270+i*43,447)) < 19:
+            brush_color = color
+            eraser = False
+            return
+
+    if 575 <= pos[0] <= 680 and 425 <= pos[1] <= 460:
+        brush_size = max(
+            1,min(40,int((pos[0]-590)/75*39+1))
+        )
+        return
+
+    if 20 <= pos[0] <= 880 and 67 <= pos[1] <= 372:
+        drawing = True
+        last_pos = None
+        paint(pos)
+
+def gallery_press(pos):
+    global page,gallery_offset
+
+    files = get_saved_files()
+
+    if inside(pos,(20,425,120,38)):
+        page = "menu"
+        return
+
+    if inside(pos,(740,425,60,38)):
+        gallery_offset = max(0,gallery_offset-1)
+        return
+
+    if inside(pos,(810,425,60,38)):
+        if gallery_offset+6 < len(files):
+            gallery_offset += 1
+        return
+
+    for i,path in enumerate(files[gallery_offset:gallery_offset+6]):
+        col = i%3
+        row = i//3
+        x = 35+col*280
+        y = 85+row*165
+
+        if inside(pos,(x,y,250,145)):
+            open_preview(path)
+            return
+
+def preview_press(pos):
+    global page,art_canvas,delete_confirm
+    global undo_stack,redo_stack
+
+    if delete_confirm:
+        if inside(pos,(270,245,165,42)):
+            delete_selected_drawing()
+        elif inside(pos,(465,245,165,42)):
+            delete_confirm = False
+        return
+
+    if inside(pos,(105,415,170,42)):
+        page = "gallery"
+        return
+
+    if inside(pos,(365,415,170,42)):
+        if preview_image:
+            art_canvas = pygame.transform.smoothscale(
+                preview_image,(900,305)
+            ).convert_alpha()
+
+            undo_stack.clear()
+            redo_stack.clear()
+            enter_editor()
+        return
+
+    if inside(pos,(625,415,170,42)):
+        delete_confirm = True
+
+# =========================================================
+# SETTINGS INPUT
+# =========================================================
+
+def settings_press(pos):
+    global language,music_volume,click_volume,page
+
+    if inside(pos,(300,125,90,38)):
+        language = "RU"
+    elif inside(pos,(405,125,90,38)):
+        language = "EN"
+    elif inside(pos,(510,125,90,38)):
+        language = "JP"
+    elif inside(pos,(290,195,320,45)):
+        music_volume = max(0.0,min(1.0,(pos[0]-300)/300))
+    elif inside(pos,(290,290,320,45)):
+        click_volume = max(0.0,min(1.0,(pos[0]-300)/300))
+    elif inside(pos,(350,405,200,40)):
+        page = "menu"
+
+# =========================================================
+# INPUT HANDLER
+# =========================================================
+
+def handle_press(pos):
+    global page
+
+    if page == "menu":
+        play_click()
+        menu_press(pos)
+
+    elif page == "settings":
+        settings_press(pos)
+
+    elif page == "authors":
+        if inside(pos,(350,415,200,40)):
+            page = "menu"
+
+    elif page == "gallery":
+        gallery_press(pos)
+
+    elif page == "preview":
+        preview_press(pos)
+
+    elif page == "editor":
+        editor_press(pos)
+
+def convert_mouse(pos):
+    return (
+        int(pos[0]*W/SW),
+        int(pos[1]*H/SH)
+    )
+
+def convert_finger(event):
+    return (
+        int(event.x*W),
+        int(event.y*H)
+    )
+
+# =========================================================
+# MAIN LOOP
+# =========================================================
+
+running = True
+
+while running:
+    clock.tick(60)
+    now = pygame.time.get_ticks()
+
+    update_music()
+
+    for event in pygame.event.get():
+
+        if event.type == pygame.QUIT:
+            running = False
+
+        elif event.type == pygame.KEYDOWN:
+            if event.key == pygame.K_ESCAPE:
+                if page != "menu":
+                    finish_stroke()
+                    page = "menu"
+                    delete_confirm = False
+                    clear_confirm = False
+                else:
+                    running = False
+
+        elif event.type == pygame.FINGERDOWN:
+            if now < ignore_finger_until:
+                continue
+
+            ignore_mouse_until = now+350
+            handle_press(convert_finger(event))
+
+        elif event.type == pygame.FINGERMOTION:
+            if now < ignore_finger_until:
+                continue
+
+            if (
+                page == "editor"
+                and drawing
+                and not block_draw_until_release
+                and not clear_confirm
+            ):
+                paint(convert_finger(event))
+
+        elif event.type == pygame.FINGERUP:
+            if now < ignore_finger_until:
+                continue
+
+            finish_stroke()
+            block_draw_until_release = False
+
+        elif event.type == pygame.MOUSEBUTTONDOWN:
+            if now < ignore_mouse_until:
+                continue
+
+            ignore_finger_until = now+350
+            handle_press(convert_mouse(event.pos))
+
+        elif event.type == pygame.MOUSEMOTION:
+            if now < ignore_mouse_until:
+                continue
+
+            if (
+                page == "editor"
+                and drawing
+                and event.buttons[0]
+                and not clear_confirm
+            ):
+                paint(convert_mouse(event.pos))
+
+        elif event.type == pygame.MOUSEBUTTONUP:
+            if now < ignore_mouse_until:
+                continue
+
+            finish_stroke()
+            block_draw_until_release = False
+
+    # RENDER
+
+    if page == "menu":
+        draw_menu()
+    elif page == "settings":
+        draw_settings()
+    elif page == "authors":
+        draw_authors()
+    elif page == "gallery":
+        draw_gallery()
+    elif page == "preview":
+        draw_preview()
+    elif page == "editor":
+        draw_editor()
+
+    if toast and pygame.time.get_ticks() < toast_until:
+        pygame.draw.rect(
+            screen,PANEL2,(300,15,300,35),border_radius=8
+        )
+        text_center(screen,toast,font_small,YELLOW,450,32)
+
+    scaled = pygame.transform.smoothscale(screen,(SW,SH))
+    display.blit(scaled,(0,0))
+    pygame.display.flip()
+
+pygame.quit()
+sys.exit()
